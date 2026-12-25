@@ -98,11 +98,11 @@ function judge(round){
     const w=[round.ans[0][c],round.ans[1][c],round.comp[c]].map((t,p)=>{
       const found=c===7&&p<2&&round.wiki&&round.wiki[p];   // looked up by the host, see wiki.js
       return found&&found.n===norm(t)&&(found.state==='ok'||found.state==='fix')?{state:found.state,n:found.n,name:String(found.name).slice(0,60),key:String(found.key),wiki:true}:check(t,round.letter,c)});
-    const ov=[0,1].map(p=>(round.ov||{})[c+'-'+p]||{});
-    const right=w.map((x,p)=>p<2&&ov[p].right!=null?ov[p].right&&x.state!=='empty':p===2?x.state!=='empty':x.state==='ok'||x.state==='fix');
+    const ov=[0,1,2].map(p=>(round.ov||{})[c+'-'+p]||{});
+    const right=w.map((x,p)=>ov[p].right!=null?ov[p].right&&x.state!=='empty':p===2?x.state!=='empty':x.state==='ok'||x.state==='fix');
     const count=right.filter(Boolean).length;
     const auto=w.map((x,p)=>!right[p]?0:w.some((y,q)=>q!==p&&right[q]&&same(x,y,c))?5:count===1?15:10);
-    return {w,right,ov,auto,pts:auto.map((v,p)=>p<2&&ov[p].pts!=null?ov[p].pts:v)};
+    return {w,right,ov,auto,pts:auto.map((v,p)=>ov[p].pts!=null?ov[p].pts:v)};
   });
   return {rows,total:[0,1,2].map(p=>rows.reduce((t,r)=>t+r.pts[p],0))};
 }

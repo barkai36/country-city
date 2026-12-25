@@ -181,17 +181,17 @@ function playView(){
 function resultsView(){
   const r=H.round, j=judge(r), kid=KIDS[r.age].name;
   const why=(x,p,row)=>{
-    const forced=p<2&&row.ov[p].right!=null&&x.state!=='empty';
+    const forced=row.ov[p].right!=null&&x.state!=='empty';
     if(forced) return row.right[p]?'Marked right by the host':'Marked wrong by the host';
     return {empty:p===2?'No idea':'No answer',letter:`Doesn't start with ${r.letter}`,ok:x.wiki?'Found on Wikipedia':'',fix:`You wrote “${esc(clean(r.ans[p]&&r.ans[p][row.c],40))}”`,unsure:row.c===7&&r.wiki&&r.wiki[p]&&r.wiki[p].failed?'Not in the word list, and Wikipedia could not be reached. Host, please check.':row.c===7&&r.wiki?'Not in the word list or on Wikipedia, so counted as wrong':'Not in the word list, so counted as wrong'}[p===2&&x.state!=='empty'?'ok':x.state].replace('You wrote',p===P()?'You wrote':'Written as')};
   const cell=(row,p)=>{
-    const x=row.w[p], o=p<2?row.ov[p]:{}, ok=row.right[p];
+    const x=row.w[p], o=row.ov[p], ok=row.right[p];
     return `<div class="cell ${x.state==='empty'||ok?'':'bad'} ${x.state==='unsure'&&!ok&&o.right==null&&p<2?'unsure':''}"><div class="top"><span>${p===2?kid:esc(nameOf(p))}</span><b>${+row.pts[p]} pts</b></div>
     <div class="big">${x.state==='empty'?'–':esc(x.name)}</div><p class="why">${why(x,p,row)}${o.pts!=null?' Score set by the host.':''}</p>
-    ${host()&&p<2?`<div class="fix">${x.state==='empty'?'':`<button id="r${row.c}${p}" data-right="${row.c}-${p}">Mark ${ok?'wrong':'right'}</button>`}<select id="s${row.c}${p}" data-pts="${row.c}-${p}" aria-label="Score for ${esc(nameOf(p))}, ${CATS[row.c]}"><option value="">Auto (${row.auto[p]})</option>${[0,5,10,15].map(v=>`<option value="${v}" ${o.pts===v?'selected':''}>${v} points</option>`).join('')}</select></div>`:''}</div>`};
+    ${host()?`<div class="fix">${x.state==='empty'?'':`<button id="r${row.c}${p}" data-right="${row.c}-${p}">Mark ${ok?'wrong':'right'}</button>`}<select id="s${row.c}${p}" data-pts="${row.c}-${p}" aria-label="Score for ${esc(nameOf(p))}, ${CATS[row.c]}"><option value="">Auto (${row.auto[p]})</option>${[0,5,10,15].map(v=>`<option value="${v}" ${o.pts===v?'selected':''}>${v} points</option>`).join('')}</select></div>`:''}</div>`};
   return `<section class="band hero"><h1>${r.letter}: round ${H.n} results</h1><div class="sum">${[0,1,2].map(p=>`<div>${p===2?kid:esc(nameOf(p))}<div class="big">${+j.total[p]}</div></div>`).join('')}</div>
   ${host()?'<button class="go" data-do="next">Next round</button>':`<p>${esc(nameOf(0))} can correct scores, then starts the next round.</p>`}</section>
-  <section class="band">${host()?'<p>If the checker got something wrong, mark the answer right or wrong and everyone\'s points update. Or set the score yourself.</p>':''}
+  <section class="band">${host()?'<p>If an answer was judged wrongly, mark it right or wrong and everyone\'s points update. This works for the computer too. Or set the score yourself.</p>':''}
   ${j.rows.map((row,c)=>{row.c=c;return `<div class="res"><h3>${CATS[c]}</h3><div>${[0,1,2].map(p=>cell(row,p)).join('')}</div></div>`}).join('')}
   ${host()?'<p style="margin-top:22px"><button class="go" data-do="next">Next round</button></p>':''}</section>`;
 }
