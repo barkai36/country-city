@@ -65,17 +65,21 @@ function checkNow(text,letter,c){
   const unsure={state:'unsure',n,name:raw,key:n};
   /* A real word from another category is a wrong answer, not a typo */
   if([0,1,2,3,4].some(k=>{const e=k!==c&&lookup(k,l).get(n);return e&&e.rank<1100})) return unsure;
-  const max=n.length<4?0:n.length<7?1:2, s=sound(n);let best=null,cost=99,byEar=false;
+  const isName=c===5||c===6, tiny=n.length===3&&c!==1&&c<5;   // three letters: only everyday words, so Tee = Tea
+  const max=tiny?1:n.length<4?0:n.length<7||isName?1:2, s=sound(n);let best=null,cost=99,byEar=false;
   if(max) m.forEach((e,w)=>{
     if(e.extra&&w.length<5) return;
-    let d=distance(n,w,max);
+    if(tiny&&(e.rank>1000||w.length<3)) return;
+    let d=distance(n,w,max)+(w.length===n.length?0:.1);
     if(sound(w)===s) d=Math.min(d,.5);
-    if(d>max) return;
+    if(d>max+.1) return;
     const k=(d||.1)+(e.extra?.6:0)+e.rank/1e6;
     if(k<cost){cost=k;best=e;byEar=sound(w)===s}
   });
   /* Names have many right spellings: Itay = Itai */
   if(best&&byEar&&(c===5||c===6)) return {...as(best,'ok'),name:raw};
+  /* Close to an uncommon name: more likely a name we don't know than a typo, so keep it as written */
+  if(best&&isName&&best.rank>900) return {...unsure,state:'ok'};
   return best?as(best,'fix'):unsure;
 }
 
