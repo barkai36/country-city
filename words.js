@@ -1,6 +1,6 @@
 /* Word lists for checking answers, most widely known first. "A=B" means B is another way to say A.
    Order: country, city, animal, plant, object, boy, girl, celebrity. Built mostly from Wikidata (CC0). */
-const LISTS=[
+WORDLISTS.en=[
 `Afghanistan
 Albania
 Algeria
@@ -80677,4 +80677,3 @@ I. Bartholomeos
 Dj patata
 José Tomás Rejano Crocco`
 ];
-if(typeof module!=="undefined") module.exports={LISTS};

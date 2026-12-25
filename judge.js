@@ -1,14 +1,19 @@
 /* Decides whether an answer is right, fixes spelling, and spots answers that match.
-   Uses LISTS (words.js) plus the computer player's own words (computer.js). */
-if(typeof require!=='undefined'&&typeof window==='undefined'){Object.assign(globalThis,require('./computer.js'),require('./words.js'))}
+   Uses LISTS (words.js, or words-he.js and so on) plus the computer player's own words (computer.js). */
 
 const SPECIAL={'ł':'l','ø':'o','ı':'i','ß':'ss','æ':'ae','œ':'oe','đ':'d','ð':'d','þ':'th'};
+const FINAL={'ם':'מ','ן':'נ','ץ':'צ','ף':'פ','ך':'כ'};
 function norm(s){
+  if(LANG==='he') return String(s||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[\u0591-\u05c7]/g,'').replace(/[םןץףך]/g,c=>FINAL[c]).replace(/[^א-ת0-9a-z]/g,'');
   s=String(s||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[łøıßæœđðþ]/g,c=>SPECIAL[c]).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-  return s.trim().replace(/^(the|an|a)\s+(?=\S)/,'').replace(/&/g,'and').replace(/[^a-z0-9]/g,'');
+  s=s.trim();if(LANG==='en') s=s.replace(/^(the|an|a)\s+(?=\S)/,'').replace(/&/g,'and');
+  return s.replace(/[^a-z0-9]/g,'');
 }
 /* How a word sounds, roughly: Sara = Sarah, Erik = Eric, Katy = Katie */
 function sound(n){
+  if(LANG==='he') return n.replace(/ט/g,'ת').replace(/ק/g,'כ').replace(/ע/g,'א').replace(/ס/g,'ש').replace(/([^א-ת]|.)\1+/g,'$1').replace(/(.)י(?=.)/g,'$1').replace(/(..)[הא]$/,'$1');
+  if(LANG==='es') return n.replace(/ch/g,'x').replace(/h/g,'').replace(/v/g,'b').replace(/ll/g,'y').replace(/qu(?=[ei])/g,'k').replace(/g(?=[ei])/g,'j').replace(/c(?=[ei])|z/g,'s').replace(/[cq]/g,'k').replace(/y$/,'i').replace(/(.)\1+/g,'$1');
+  if(LANG==='fr') return n.replace(/ph/g,'f').replace(/ch/g,'x').replace(/h/g,'').replace(/e?au/g,'o').replace(/ai|ei/g,'e').replace(/qu/g,'k').replace(/c(?=[eiy])/g,'s').replace(/[cq]/g,'k').replace(/y/g,'i').replace(/z/g,'s').replace(/(.)\1+/g,'$1').replace(/(...)(es|e|s|t|x|d)$/,'$1');
   return n.replace(/ph/g,'f').replace(/ck/g,'k').replace(/c(?![eih])/g,'k').replace(/(ie|ey|ee|y)$/,'i').replace(/(.{4,}[^aeiou])e$/,'$1').replace(/y/g,'i')
     .replace(/([^cst])h/g,'$1').replace(/z/g,'s').replace(/(.)\1+/g,'$1');
 }
@@ -29,14 +34,27 @@ function distance(a,b,max){
   return p[b.length];
 }
 
+/* "la vaca", "l'éléphant": the answer without its article */
+const ARTICLE={es:/^(el|la|los|las|un|una)\s+(?=\S)/i,fr:/^(les?\s+|la\s+|l['’]\s*|une?\s+|des\s+)(?=\S)/i};
+const bare=(s,c)=>{s=String(s||'').trim();return c<5&&ARTICLE[LANG]?s.replace(ARTICLE[LANG],''):s};
+/* The same word in singular, plural or (Hebrew, Spanish) feminine */
+function forms(n){
+  if(n.length<4) return LANG==='he'?[n+'ימ',n+'ות']:[n+'s'];
+  if(LANG==='he') return [n.replace(/(ימ|ות)$/,''),n.replace(/ות$/,'ה'),n.replace(/ה$/,''),n+'ימ',n+'ות',n+'ה'];
+  if(LANG==='es') return [n.replace(/ces$/,'z'),n.replace(/s$/,''),n.replace(/es$/,''),n+'s',n+'es',n.replace(/a$/,'o'),n.replace(/a$/,'')];
+  if(LANG==='fr') return [n.replace(/[sx]$/,''),n.replace(/aux$/,'al'),n+'s',n+'x'];
+  return [n.replace(/ies$/,'y'),n.replace(/es$/,''),n.replace(/s$/,''),n+'s'];
+}
+
 const INDEX={};
 /* All known words of one category, by first letter: normalised word -> {name, key, rank} */
 function lookup(c,l){
+  if(!LISTS) return new Map();
   if(!INDEX[c]){
     const by=INDEX[c]={};let rank=0;
-    const put=(name,key,extra)=>{const n=norm(name),L=n[0];if(!n)return;const m=by[L]||(by[L]=new Map());if(!m.has(n))m.set(n,{name,key,rank:rank++,extra:!!extra})};
+    const put=(name,key,extra,as)=>{const n=norm(as||name),L=n[0];if(!as&&bare(name,c)!==name)put(name,key,extra,bare(name,c));if(!n)return;const m=by[L]||(by[L]=new Map());if(!m.has(n))m.set(n,{name,key,rank:rank++,extra:!!extra})};
     const lines=LISTS[c].split('\n').map(x=>x.split('='));
-    lines.filter(x=>x.length>1).forEach(x=>x.forEach(w=>put(w,norm(x[0]))));
+    (LANG==='en'?lines.filter(x=>x.length>1):lines).forEach(x=>x.forEach(w=>put(w,norm(x[0]))));
     AZ.forEach(L=>allWords(L,c).forEach(w=>put(w,norm(w))));
     lines.filter(x=>x.length===1).forEach(([w])=>put(w,norm(w)));
     /* A famous surname alone also counts, as in "Messi" */
@@ -53,19 +71,26 @@ function check(text,letter,c){
   if(!CACHE.has(k)) CACHE.set(k,checkNow(text,letter,c));
   return CACHE.get(k);
 }
+const GOOD={ok:3,fix:2,unsure:1};
 function checkNow(text,letter,c){
+  const a=checkWord(text,letter,c), b=bare(text,c);
+  if(a.state==='ok'||a.state==='empty'||b===String(text||'').trim()) return a;
+  const d=checkWord(b,letter,c);
+  return (GOOD[d.state]||0)>(GOOD[a.state]||0)?{...d,n:a.n,name:d.state==='unsure'?a.name:d.name}:a;
+}
+function checkWord(text,letter,c){
   const n=norm(text), l=letter.toLowerCase(), raw=String(text||'').trim();
   if(!n) return {state:'empty',n,name:'',key:''};
   /* A celebrity may match by surname: Lionel Messi for M */
   if(c===7&&n[0]!==l&&norm(raw.split(/\s+/).pop())[0]===l){const r=check(raw,n[0].toUpperCase(),7);if(r.state==='ok'||r.state==='fix') return r}
   if(n[0]!==l) return {state:'letter',n,name:raw,key:n};
-  const m=lookup(c,l), as=(e,state)=>({state,n,name:e.name,key:e.key});
+  const m=lookup(c,l), as=(e,state)=>({state,n,name:e.name[0].toUpperCase()+e.name.slice(1),key:e.key});
   if(m.has(n)) return as(m.get(n),'ok');
-  if(c>1&&c<5) for(const v of [n.replace(/ies$/,'y'),n.replace(/es$/,''),n.replace(/s$/,''),n+'s']) if(v!==n&&m.has(v)) return {...as(m.get(v),'ok'),name:raw};
+  if(c>1&&c<5) for(const v of forms(n)) if(v!==n&&m.has(v)) return {...as(m.get(v),'ok'),name:raw};
   const unsure={state:'unsure',n,name:raw,key:n};
   /* A real word from another category is a wrong answer, not a typo */
   if([0,1,2,3,4].some(k=>{const e=k!==c&&lookup(k,l).get(n);return e&&e.rank<1100})) return unsure;
-  const isName=c===5||c===6, tiny=n.length===3&&c!==1&&c<5;   // three letters: only everyday words, so Tee = Tea
+  const isName=c===5||c===6, tiny=n.length===3&&c!==1&&c<5&&LANG!=='he';   // three letters: only everyday words, so Tee = Tea
   const max=tiny?1:n.length<4?0:n.length<7||isName?1:2, s=sound(n);let best=null,cost=99,byEar=false;
   if(max) m.forEach((e,w)=>{
     if(e.extra&&w.length<5) return;
@@ -106,4 +131,4 @@ function judge(round){
   });
   return {rows,total:[0,1,2].map(p=>rows.reduce((t,r)=>t+r.pts[p],0))};
 }
-if(typeof module!=='undefined') module.exports={norm,sound,distance,check,same,judge,lookup};
+

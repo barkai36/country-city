@@ -1,12 +1,12 @@
 /* The computer player: what it knows at each age, how it answers, and its face. */
-const CATS = ['Country','City','Animal','Plant','Object','Boy','Girl','Celebrity'];
+let CATS;   // set by useLang in lang.js
 const KIDS = {6:{name:'Pip',note:'Age 6'},12:{name:'Max',note:'Age 12'},18:{name:'Zoe',note:'Age 18'},30:{name:'Dan',note:'Age 30'},60:{name:'Ruth',note:'Age 60'}};
 const AGES = [6,12,18,30,60];
 
 /* One line per category, in the order of CATS.
    Each line: known at 6 / learned by 12 / learned by 18 / only adults know it.
    Within a group the most obvious answer comes first. Celebrities go by first name. */
-const WORDS = {
+const WORDS_EN = {
 A:`Australia/Argentina,Austria/Albania,Algeria
 Atlanta/Athens,Amsterdam/Austin,Auckland
 Ant,Alligator/Antelope/Aardvark,Armadillo
@@ -235,9 +235,14 @@ M:'Mark,Mike;Mary,Margaret;Madonna,Marilyn Monroe',N:'Norman,Neil;Nancy,Norma;Ne
 P:'Paul,Peter;Patricia,Pam;Paul McCartney,Paul Newman',Q:'Quentin,Quincy;Queenie;Quincy Jones,Quentin Tarantino',R:'Richard,Ron;Ruth,Rose;Robert De Niro,Robert Redford',
 S:'Steve,Stanley;Susan,Sandra;Sean Connery,Stevie Wonder',T:'Tom,Tim;Theresa,Tina;Tom Hanks,Tina Turner',U:';;Uma Thurman,Ursula Andress',
 V:'Victor,Vernon;Vicki,Vera;Vivien Leigh,Van Morrison',W:'Walter,Wayne;Wendy,Wanda;Whitney Houston,Whoopi Goldberg',X:';;Xavier Cugat',Y:';Yvonne,Yolanda;Yoko Ono,Yul Brynner',Z:'Zachary;Zelda;Zsa Zsa Gabor'}};
-const adult = (age,l,c) => c<5||!ADULT[age] ? [] : (ADULT[age][l].split(';')[c-5]||'').split(',').filter(Boolean);
+const adult = (age,l,c) => {
+  if(c<5||age<30) return [];
+  /* Other languages: at 60 the computer prefers names and stars from the last, classic group; at 30 from the one before */
+  if(LANG!=='en'){const g=groups(l,c);return age===60?(g[3].length?g[3]:g[2]):g[2].length?g[2]:g[1]}
+  return (ADULT[age][l].split(';')[c-5]||'').split(',').filter(Boolean);
+};
 const allWords = (l,c) => [...new Set([...groups(l,c).flat(),...adult(30,l,c),...adult(60,l,c)])];
-const AZ = Object.keys(WORDS);
+let WORDS, AZ;
 const groups = (l,c) => {const g=(WORDS[l].split('\n')[c]||'').split('/').map(s=>s.split(',').filter(Boolean));while(g.length<4)g.push([]);return g};
 
 /* The computer says the most obvious word it knows for its age. When the only words it knows are
@@ -257,4 +262,3 @@ const face=age=>{
   const extra={6:'<path d="M45 68h10v5H45z" fill="#fff"/>',12:'',18:'<g fill="none" stroke="#231942" stroke-width="2.5"><circle cx="40" cy="56" r="8"/><circle cx="61" cy="56" r="8"/><path d="M48 56h5"/></g>',30:'<path d="M24 58Q26 86 50 87T76 58Q70 66 62 64 50 60 38 64 30 66 24 58z" fill="#5a3420"/><path d="M41 69q9 8 18 0z" fill="#fff"/>',60:'<g fill="none" stroke="#d81e5b" stroke-width="2.5"><path d="M32 53h16q0 11-8 11t-8-11zM53 53h16q0 11-8 11t-8-11zM48 54h5"/></g>'}[age];
   return `<svg viewBox="0 0 100 100" aria-hidden="true">${back}<path d="M16 100q4-18 34-18t34 18z" fill="${{6:'#ffcb2e',12:'#d81e5b',18:'#1c9c8c',30:'#2f7de1',60:'#7a4bb0'}[age]}"/><path d="M43 74h14v14H43z" fill="${shade}"/><ellipse cx="50" cy="56" rx="26" ry="27" fill="${skin}"/><path d="M62 33Q80 54 58 82 76 78 76 56 75 40 62 33z" fill="${shade}"/><circle cx="40" cy="56" r="3.4" fill="#231942"/><circle cx="61" cy="56" r="3.4" fill="#231942"/><path d="M40 67q10 11 20 0z" fill="#8c1d3f"/>${extra}${hair}</svg>`};
 
-if(typeof module!=='undefined') module.exports={CATS,KIDS,AGES,AZ,groups,allWords,kidAnswer};

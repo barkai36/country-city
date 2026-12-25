@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const clean=(s,n)=>String(s==null?'':s).replace(/\s+/g,' ').trim().slice(0,n);
+const T=(k,...a)=>esc(t(k,...a));   // text for HTML
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const BLANK=()=>CATS.map(()=>'');
 const EXTRA=30000, WAIT=5000;
@@ -17,7 +18,7 @@ let error='', armed=false, copied=false, joinedAt=0, collectAt=0, lastHtml='', l
 
 const host=()=>role==='h';
 const P=()=>host()?0:1;
-const nameOf=i=>i===2?`${KIDS[H.age].name} (${H.age})`:H.names[i]||(i?'Player 2':'Host');
+const nameOf=i=>i===2?`${KIDS[H.age].name} (${H.age})`:H.names[i]||(i?t('player2'):t('hostname'));
 const key=k=>`cc-${k}-${room.room}`;
 const now=()=>Date.now()+(host()?0:net.offset);
 const nextRev=s=>s.rev=Math.max((s.rev||0)+1,Date.now());
@@ -26,18 +27,25 @@ const nextRev=s=>s.rev=Math.max((s.rev||0)+1,Date.now());
 function saveH(){nextRev(H);store.set(key('h'),H);net.sendState();render()}
 function saveG(){nextRev(G);store.set(key('g'),G);net.sendState()}
 function saveMine(){store.set(key('m'+role),mine)}
-function link(r){return location.href.split('#')[0]+'#'+r+'.'+room.room+'.'+room.key}
+function link(r){return location.href.split('#')[0]+'#'+r+'.'+room.room+'.'+room.key+(LANG==='en'?'':'.'+LANG)}
+
+/* Load the current language's word lists; until they arrive the results wait */
+let wordsError=false;
+function getWords(){
+  if(wordsReady()) return Promise.resolve();
+  return loadWords().then(()=>{wordsError=false;render()}).catch(()=>{wordsError=true;render();setTimeout(()=>{if(role)getWords()},4000)});
+}
 
 function connect(){
-  joinedAt=Date.now();
+  joinedAt=Date.now();getWords();
   net=new Net({...room,me:role,getState:()=>host()?H:G,onState:host()?fromGuest:fromHost,onChange:render});
 }
 
 /* ---------- host ---------- */
 function hostGame(title,name){
   room=newRoom();role='h';
-  H={rev:0,title,names:[name,''],gid:null,phase:'lobby',age:12,out:[],n:0,round:null,rounds:[]};
-  history.replaceState(null,'','#h.'+room.room+'.'+room.key);
+  H={rev:0,lang:LANG,title,names:[name,''],gid:null,phase:'lobby',age:12,out:[],n:0,round:null,rounds:[]};
+  history.replaceState(null,'',link('h'));
   connect();saveH();
 }
 function fromGuest(d){
@@ -71,7 +79,7 @@ function finished(p){
 function collect(){H.phase='collect';collectAt=Date.now();saveH()}
 let scoring=false;
 function score(){
-  if(scoring) return;
+  if(scoring||!wordsReady()) return;
   const r=H.round, g=G&&G.n===H.n?G.ans:BLANK();
   r.ans=[(mine&&mine.n===H.n?mine.ans:BLANK()).map(x=>clean(x,40)),g];
   r.comp=CATS.map((_,c)=>kidAnswer(r.letter,c,r.age));
@@ -93,6 +101,7 @@ function joinGame(name){
 }
 function fromHost(d){
   if(!Array.isArray(d.names)||!Array.isArray(d.rounds)||!KIDS[d.age]) return;
+  if((d.lang||'en')!==LANG){useLang(d.lang);getWords()}
   if(d.round&&!AZ.includes(d.round.letter)) return;
   H=d;
   if(G&&H.phase==='collect') lock();
@@ -141,72 +150,73 @@ setInterval(tick,200);
 setInterval(()=>{if(net){if(net.online()&&host())net.guestSeen=Date.now();render()}},1000);
 
 /* ---------- views ---------- */
-const sheet=(l,pop)=>`<svg class="sheet" viewBox="20 10 370 390" role="img" aria-label="${l==='?'?'A sheet of paper':'The letter is '+l}"><g transform="rotate(-4 200 200)"><path d="M42 32h316v340H42z" fill="#231942" opacity=".22" transform="translate(12 12)"/><path d="M42 32h316v300l-40 40H42z" fill="#fff"/><path d="M358 332l-40 40v-40z" fill="#d5d8e8"/><path d="M42 92h316M42 132h316M42 172h316M42 212h316M42 252h316M42 292h316M42 332h276" stroke="#a9cdf2" stroke-width="2"/><path d="M86 32v340" stroke="#f28aa8" stroke-width="2.5"/><g fill="#231942" opacity=".75"><circle cx="63" cy="82" r="8"/><circle cx="63" cy="202" r="8"/><circle cx="63" cy="322" r="8"/></g><g ${pop?'class="pop" style="transform-origin:218px 200px"':''}><text x="218" y="292" text-anchor="middle" font-family="Fredoka,'Trebuchet MS',sans-serif" font-weight="700" font-size="250" fill="#231942">${l}</text></g></g><g transform="translate(290 385) rotate(-68) scale(.85)"><path d="M0 15L48-4v38z" fill="#f3cfa0"/><path d="M0 15l17-7v14z" fill="#231942"/><path d="M48-4h170v13H48z" fill="#ff7a9f"/><path d="M48 9h170v13H48z" fill="#e93a6d"/><path d="M48 22h170v12H48z" fill="#b51849"/><path d="M218-4h24v38h-24z" fill="#c3c8d6"/><path d="M242-4h18q14 0 14 19t-14 19h-18z" fill="#6fb7f5"/></g></svg>`;
+const sheet=(l,pop)=>`<svg class="sheet" viewBox="20 10 370 390" role="img" ${l==='?'?'aria-hidden="true"':`aria-label="${T('letter',l)}"`}><g transform="rotate(-4 200 200)"><path d="M42 32h316v340H42z" fill="#231942" opacity=".22" transform="translate(12 12)"/><path d="M42 32h316v300l-40 40H42z" fill="#fff"/><path d="M358 332l-40 40v-40z" fill="#d5d8e8"/><path d="M42 92h316M42 132h316M42 172h316M42 212h316M42 252h316M42 292h316M42 332h276" stroke="#a9cdf2" stroke-width="2"/><path d="M86 32v340" stroke="#f28aa8" stroke-width="2.5"/><g fill="#231942" opacity=".75"><circle cx="63" cy="82" r="8"/><circle cx="63" cy="202" r="8"/><circle cx="63" cy="322" r="8"/></g><g ${pop?'class="pop" style="transform-origin:218px 200px"':''}><text x="218" y="292" text-anchor="middle" font-family="Fredoka,'Trebuchet MS',sans-serif" font-weight="700" font-size="250" fill="#231942">${l}</text></g></g><g transform="translate(290 385) rotate(-68) scale(.85)"><path d="M0 15L48-4v38z" fill="#f3cfa0"/><path d="M0 15l17-7v14z" fill="#231942"/><path d="M48-4h170v13H48z" fill="#ff7a9f"/><path d="M48 9h170v13H48z" fill="#e93a6d"/><path d="M48 22h170v12H48z" fill="#b51849"/><path d="M218-4h24v38h-24z" fill="#c3c8d6"/><path d="M242-4h18q14 0 14 19t-14 19h-18z" fill="#6fb7f5"/></g></svg>`;
 const hero=(left,right,below='')=>`<section class="band hero"><div class="two"><div>${left}</div><div>${right}</div></div>${below}</section>`;
 const online=i=>i===P()?net.up>0:net.online();
 const dot=i=>`<span class="dot ${i===1&&!H.names[1]?'none':online(i)?'on':''}"></span>`;
 
 function homeView(){
-  return hero(sheet('?'),`<h1>Country, City, Animal…</h1><p>One letter, eight categories, two players on any computer or phone, and a computer player to beat.</p>
-  <form id="hostform" class="card"><h2>Host a game</h2><label>Room title<input id="rtitle" maxlength="30" required autocomplete="off" placeholder="Friday night game"></label><label>Your name<input id="hname" maxlength="16" required autocomplete="off"></label><button class="go">Host</button>${error?`<p class="err" role="alert">${esc(error)}</p>`:''}</form>`)+
-  `<section class="band"><ul class="steps"><li><b>Invite</b>Host a room and send the invite link to the other player.</li><li><b>Write</b>Get a letter and fill in the eight categories. When one of you presses Finished, 30 seconds are left.</li><li><b>Score</b>Answers are checked for you. 5 points for a shared answer, 10 for your own, 15 if nobody else had one. Places, animals, plants and celebrities we don't know are looked up on Wikipedia.</li></ul></section>`;
+  return hero(sheet('?'),`<div id="langs" role="group" aria-label="${T('lang')}">${Object.keys(LANGS).map(g=>`<button id="lang${g}" data-lang="${g}" lang="${g}" aria-pressed="${g===LANG}">${LANGS[g].label}</button>`).join('')}</div><h1>${T('home')}</h1><p>${T('intro')}</p>
+  <form id="hostform" class="card"><h2>${T('hostgame')}</h2><label>${T('roomtitle')}<input id="rtitle" maxlength="30" required autocomplete="off" placeholder="${T('example')}"></label><label>${T('yourname')}<input id="hname" maxlength="16" required autocomplete="off"></label><button class="go">${T('host')}</button>${error?`<p class="err" role="alert">${T(error)}</p>`:''}</form>`)+
+  `<section class="band"><ul class="steps">${[1,2,3].map(i=>`<li><b>${T('s'+i)}</b>${T('s'+i+'t')}</li>`).join('')}</ul></section>`;
 }
 function joinView(){
-  return hero(sheet('?'),`<h1>${H?'Join “'+esc(H.title)+'”':'Join the game'}</h1><p>${H?esc(nameOf(0))+' invited you to play.':'Someone invited you to a word game.'}</p>
-  <form id="joinform" class="card"><label>Your name<input id="gname" maxlength="16" required autocomplete="off"></label><button class="go">Enter the room</button></form>`);
+  return hero(sheet('?'),`<h1>${H?T('joinroom',H.title):T('join')}</h1><p>${H?T('invited',nameOf(0)):T('invitedanon')}</p>
+  <form id="joinform" class="card"><label>${T('yourname')}<input id="gname" maxlength="16" required autocomplete="off"></label><button class="go">${T('enter')}</button></form>`);
 }
-function noticeView(h,p){return hero(sheet('?'),`<h1>${h}</h1><p>${p}</p><button data-do="home">Go to the start page</button>`)}
-const inviteBox=()=>`<div class="invite"><label>Invite link<input id="invite" readonly value="${esc(link('j'))}"></label><button data-do="copy">${copied?'Copied':'Copy'}</button></div>${navigator.share?'<p style="margin:10px 0 0"><button data-do="share">Send with an app</button></p>':''}`;
+function noticeView(h,p){return hero(sheet('?'),`<h1>${T(h)}</h1><p>${T(p)}</p><button data-do="home">${T('tostart')}</button>`)}
+const inviteBox=()=>`<div class="invite"><label>${T('invitelink')}<input id="invite" dir="ltr" readonly value="${esc(link('j'))}"></label><button data-do="copy">${T(copied?'copied':'copy')}</button></div>${navigator.share?'<p style="margin:10px 0 0"><button data-do="share">'+T('share')+'</button></p>':''}`;
 
 function lobbyView(){
   const here=!!H.names[1]&&net.online();
   return hero(sheet('?'),`<h1>${esc(H.title)}</h1><div class="card">
-  <div class="players">${[0,1].map(i=>`<div><b>${H.names[i]?esc(H.names[i]):'Player 2'}</b>${dot(i)}${i===1&&!H.names[1]?'Not here yet':online(i)?'Online':'Offline'}</div>`).join('')}</div>
-  ${host()?`${here?'':`<p>Send this link to the other player.</p>`}${inviteBox()}<p style="margin:16px 0 0"><button class="go" data-do="start" ${here?'':'disabled'}>Start the game</button></p>`
-  :`<p style="margin:0">You're in. Waiting for ${esc(nameOf(0))} to start the game.</p>`}</div>`);
+  <div class="players">${[0,1].map(i=>`<div><b>${H.names[i]?esc(H.names[i]):T('player2')}</b>${dot(i)}${i===1&&!H.names[1]?T('nothere'):T(online(i)?'online':'offline')}</div>`).join('')}</div>
+  ${host()?`${here?'':`<p>${T('sendlink')}</p>`}${inviteBox()}<p style="margin:16px 0 0"><button class="go" data-do="start" ${here?'':'disabled'}>${T('start')}</button></p>`
+  :`<p style="margin:0">${T('waitstart',nameOf(0))}</p>`}</div>`);
 }
 function setupView(){
   const h=host();
-  return hero(sheet('?'),`<h1>Round ${H.n+1}</h1><h3>${h?'Who is the third player this round?':esc(nameOf(0))+' is choosing the third player'}</h3>
-  <div id="levels">${AGES.map(a=>`<button id="lv${a}" data-age="${a}" aria-pressed="${a===H.age}" ${h?'':'disabled'}>${face(a)}${KIDS[a].name}<small>Age ${a}</small></button>`).join('')}</div>
-  ${h?`<button class="go" data-do="pick">Pick a letter</button>${net.online()?'':`<p style="margin-top:12px"><b>${esc(nameOf(1))} is offline.</b> They can come back with the same invite link.</p>${inviteBox()}`}`:`<p>The round starts when ${esc(nameOf(0))} picks a letter. Get ready to type.</p>`}`,
-  `<div id="az">${AZ.map(l=>`<button data-l="${l}" id="az${l}" aria-pressed="${!H.out.includes(l)}" ${h?'':'disabled'}>${l}</button>`).join('')}</div><p class="small" style="margin:8px 0 0">Used letters are crossed out.${h?' Tap a letter to take it out or put it back.':''}</p>`);
+  return hero(sheet('?'),`<h1>${T('round',H.n+1)}</h1><h3>${h?T('who3'):T('choosing',nameOf(0))}</h3>
+  <div id="levels">${AGES.map(a=>`<button id="lv${a}" data-age="${a}" aria-pressed="${a===H.age}" ${h?'':'disabled'}>${face(a)}${KIDS[a].name}<small>${T('age',a)}</small></button>`).join('')}</div>
+  ${h?`<button class="go" data-do="pick">${T('pick')}</button>${net.online()?'':`<p style="margin-top:12px"><b>${T('isoffline',nameOf(1))}</b> ${T('comeback')}</p>${inviteBox()}`}`:`<p>${T('getready',nameOf(0))}</p>`}`,
+  `<div id="az" style="--n:${AZ.length}">${AZ.map(l=>`<button data-l="${l}" id="az${l}" aria-pressed="${!H.out.includes(l)}" ${h?'':'disabled'}>${l}</button>`).join('')}</div><p class="small" style="margin:8px 0 0">${T('used')}${h?' '+T('tapletter'):''}</p>`);
 }
 function playView(){
   const r=H.round;
   return `<section class="band hero"><div class="play"><div>${sheet(r.letter,true)}</div><form id="form" autocomplete="off">
   ${CATS.map((c,i)=>`<label>${c}<input id="a${i}" data-c="${i}" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="${i<7?'next':'done'}"></label>`).join('')}
-  <button type="button" class="go" id="fin" data-do="finish">Finished</button><p id="who" role="status"></p>${host()?'<div><button type="button" id="skip" data-do="skip">Skip this letter</button></div>':''}</form></div></section>`;
+  <button type="button" class="go" id="fin" data-do="finish">${T('finished')}</button><p id="who" role="status"></p>${host()?'<div><button type="button" id="skip" data-do="skip">'+T('skip')+'</button></div>':''}</form></div></section>`;
 }
 function resultsView(){
   const r=H.round, j=judge(r), kid=KIDS[r.age].name;
   const why=(x,p,row)=>{
     const forced=row.ov[p].right!=null&&x.state!=='empty';
-    if(forced) return row.right[p]?'Marked right by the host':'Marked wrong by the host';
-    return {empty:p===2?'No idea':'No answer',letter:`Doesn't start with ${r.letter}`,ok:x.wiki?'Found on Wikipedia':'',fix:`You wrote “${esc(clean(r.ans[p]&&r.ans[p][row.c],40))}”`,unsure:r.wiki&&r.wiki[p]&&(r.wiki[p][row.c]||{}).failed?'Not in the word list, and Wikipedia could not be reached. Host, please check.':WIKI_CATS.includes(row.c)&&r.wiki?'Not in the word list or on Wikipedia, so counted as wrong':'Not in the word list, so counted as wrong'}[p===2&&x.state!=='empty'?'ok':x.state].replace('You wrote',p===P()?'You wrote':'Written as')};
+    if(forced) return T(row.right[p]?'mr':'mw');
+    return {empty:T(p===2?'noidea':'noanswer'),letter:T('notletter',r.letter),ok:x.wiki?T('wikiok'):'',fix:T(p===P()?'youwrote':'written',clean(r.ans[p]&&r.ans[p][row.c],40)),unsure:r.wiki&&r.wiki[p]&&(r.wiki[p][row.c]||{}).failed?T('nowiki'):T(wikiCats().includes(row.c)&&r.wiki?'notboth':'notlist')}[p===2&&x.state!=='empty'?'ok':x.state]};
   const cell=(row,p)=>{
     const x=row.w[p], o=row.ov[p], ok=row.right[p];
-    return `<div class="cell ${x.state==='empty'||ok?'':'bad'} ${x.state==='unsure'&&!ok&&o.right==null&&p<2?'unsure':''}"><div class="top"><span>${p===2?kid:esc(nameOf(p))}</span><b>${+row.pts[p]} pts</b></div>
-    <div class="big">${x.state==='empty'?'–':esc(x.name)}</div><p class="why">${why(x,p,row)}${o.pts!=null?' Score set by the host.':''}</p>
-    ${host()?`<div class="fix">${x.state==='empty'?'':`<button id="r${row.c}${p}" data-right="${row.c}-${p}">Mark ${ok?'wrong':'right'}</button>`}<select id="s${row.c}${p}" data-pts="${row.c}-${p}" aria-label="Score for ${esc(nameOf(p))}, ${CATS[row.c]}"><option value="">Auto (${row.auto[p]})</option>${[0,5,10,15].map(v=>`<option value="${v}" ${o.pts===v?'selected':''}>${v} points</option>`).join('')}</select></div>`:''}</div>`};
-  return `<section class="band hero"><h1>${r.letter}: round ${H.n} results</h1><div class="sum">${[0,1,2].map(p=>`<div>${p===2?kid:esc(nameOf(p))}<div class="big">${+j.total[p]}</div></div>`).join('')}</div>
-  ${host()?'<button class="go" data-do="next">Next round</button>':`<p>${esc(nameOf(0))} can correct scores, then starts the next round.</p>`}</section>
-  <section class="band">${host()?'<p>If an answer was judged wrongly, mark it right or wrong and everyone\'s points update. This works for the computer too. Or set the score yourself.</p>':''}
+    return `<div class="cell ${x.state==='empty'||ok?'':'bad'} ${x.state==='unsure'&&!ok&&o.right==null&&p<2?'unsure':''}"><div class="top"><span>${p===2?kid:esc(nameOf(p))}</span><b>${T('pts',+row.pts[p])}</b></div>
+    <div class="big">${x.state==='empty'?'–':esc(x.name)}</div><p class="why">${why(x,p,row)}${o.pts!=null?' '+T('sethost'):''}</p>
+    ${host()?`<div class="fix">${x.state==='empty'?'':`<button id="r${row.c}${p}" data-right="${row.c}-${p}">${T(ok?'markwrong':'markright')}</button>`}<select id="s${row.c}${p}" data-pts="${row.c}-${p}" aria-label="${T('scorefor',nameOf(p),CATS[row.c])}"><option value="">${T('auto',row.auto[p])}</option>${[0,5,10,15].map(v=>`<option value="${v}" ${o.pts===v?'selected':''}>${T('points',v)}</option>`).join('')}</select></div>`:''}</div>`};
+  return `<section class="band hero"><h1>${T('results',r.letter,H.n)}</h1><div class="sum">${[0,1,2].map(p=>`<div>${p===2?kid:esc(nameOf(p))}<div class="big">${+j.total[p]}</div></div>`).join('')}</div>
+  ${host()?`<button class="go" data-do="next">${T('next')}</button>`:`<p>${T('hostcan',nameOf(0))}</p>`}</section>
+  <section class="band">${host()?`<p>${T('fixhelp')}</p>`:''}
   ${j.rows.map((row,c)=>{row.c=c;return `<div class="res"><h3>${CATS[c]}</h3><div>${[0,1,2].map(p=>cell(row,p)).join('')}</div></div>`}).join('')}
-  ${host()?'<p style="margin-top:22px"><button class="go" data-do="next">Next round</button></p>':''}</section>`;
+  ${host()?'<p style="margin-top:22px"><button class="go" data-do="next">'+T('next')+'</button></p>':''}</section>`;
 }
 function totals(){
   const list=[...H.rounds,...(H.phase==='results'?[H.round]:[])].map(r=>({r,t:judge(r).total}));
   return {list,sum:[0,1,2].map(p=>list.reduce((s,x)=>s+x.t[p],0))};
 }
 function tableHtml(){
+  if(!wordsReady()) return `<p>${T(wordsError?'loaderr':'connecting')}</p>`;
   const {list,sum}=totals();
-  return list.length?`<table><thead><tr><th>Round</th><th>${esc(nameOf(0))}</th><th>${esc(nameOf(1))}</th><th>Computer</th></tr></thead><tbody>${list.map(({r,t},i)=>`<tr><td><b>${i+1}. ${r.letter}</b></td><td>${t[0]}</td><td>${t[1]}</td><td>${t[2]} <span class="soft">${KIDS[r.age].name}</span></td></tr>`).join('')}</tbody><tfoot><tr><td>Total</td>${sum.map(x=>`<td>${x}</td>`).join('')}</tr></tfoot></table>`:'<p>No rounds played yet.</p>';
+  return list.length?`<table><thead><tr><th>${T('roundcol')}</th><th>${esc(nameOf(0))}</th><th>${esc(nameOf(1))}</th><th>${T('computer')}</th></tr></thead><tbody>${list.map(({r,t},i)=>`<tr><td><b>${i+1}. ${r.letter}</b></td><td>${t[0]}</td><td>${t[1]}</td><td>${t[2]} <span class="soft">${KIDS[r.age].name}</span></td></tr>`).join('')}</tbody><tfoot><tr><td>${T('total')}</td>${sum.map(x=>`<td>${x}</td>`).join('')}</tr></tfoot></table>`:`<p>${T('norounds')}</p>`;
 }
 function overView(){
   const {list,sum}=totals(), top=Math.max(sum[0],sum[1]);
-  const win=!list.length?'Game over':sum[0]===sum[1]?`${esc(nameOf(0))} and ${esc(nameOf(1))} tie`:`${esc(nameOf(sum[0]===top?0:1))} wins`;
-  return hero(sheet('?'),`<h1>${win}</h1>${list.length&&sum[2]>top?`<p>But the computer beat you both with ${sum[2]} points.</p>`:''}<div class="card">${tableHtml()}<button class="go" data-do="home">New game</button></div>`);
+  const win=!list.length?T('over'):sum[0]===sum[1]?T('tie',nameOf(0),nameOf(1)):T('wins',nameOf(sum[0]===top?0:1));
+  return hero(sheet('?'),`<h1>${win}</h1>${list.length&&sum[2]>top?`<p>${T('beat',sum[2])}</p>`:''}<div class="card">${tableHtml()}<button class="go" data-do="home">${T('newgame')}</button></div>`);
 }
 
 function view(){
@@ -214,9 +224,10 @@ function view(){
   if(role==='g'){
     if(H&&H.phase==='over') return overView();
     if(!G) return joinView();
-    if(!H) return Date.now()-joinedAt>12000?noticeView(net.up?'The host isn\'t here yet':'Can\'t connect',net.up?'Keep this page open. You\'ll enter as soon as the host is online. If it takes long, ask them for a new link.':'Check your internet connection. This page keeps trying.'):noticeView('Connecting…','Looking for the room.');
-    if(H.gid!==G.id) return H.gid&&net.online()&&Date.now()-joinedAt>4000?noticeView('This room is full','Two players are already in this room.'):noticeView('Connecting…','Entering the room.');
+    if(!H) return Date.now()-joinedAt>12000?noticeView(net.up?'nohost':'cant',net.up?'nohostt':'cantt'):noticeView('connecting','looking');
+    if(H.gid!==G.id) return H.gid&&net.online()&&Date.now()-joinedAt>4000?noticeView('full','fullt'):noticeView('connecting','entering');
   }
+  if(H.phase==='results'&&!wordsReady()) return noticeView('connecting',wordsError?'loaderr':'timeup');
   return {lobby:lobbyView,setup:setupView,play:playView,collect:playView,results:resultsView,over:overView}[H.phase]();
 }
 function render(){
@@ -235,14 +246,14 @@ function render(){
   if(render.phase!==phase){render.phase=phase;scrollTo(0,0);if(writing&&$('table').open)$('table').close()}
   if(writing){
     const r=H.round, me=P(), iFin=r.fin[me]||(!host()&&G.n===H.n&&G.fin), up=timeUp();
-    $('fin').disabled=iFin||up;$('fin').textContent=iFin?'You finished':'Finished';
-    $('who').textContent=up?'Time is up. Checking the answers…':iFin?`You can still edit until the time runs out. It ends sooner if ${nameOf(1-me)} finishes too.`:r.fin[1-me]?'':online(1-me)?`${nameOf(1-me)} is writing.`:`${nameOf(1-me)} is offline.`;
+    $('fin').disabled=iFin||up;$('fin').textContent=t(iFin?'youfinished':'finished');
+    $('who').textContent=up?t('timeup'):iFin?t('canedit',nameOf(1-me)):r.fin[1-me]?'':t(online(1-me)?'writing':'isoffline',nameOf(1-me));
     if($('skip')) $('skip').hidden=!!r.endsAt||up;
-    $('barmsg').textContent=r.fin[0]&&r.fin[1]?'You both finished':r.fin[me]?`You finished. ${nameOf(1-me)} has until the time runs out.`:`${nameOf(1-me)} finished! Write your last answers.`;
+    $('barmsg').textContent=r.fin[0]&&r.fin[1]?t('both'):t(r.fin[me]?'barme':'barother',nameOf(1-me));
     lockInputs();
   }
   $('bar').hidden=!(writing&&H.phase==='play'&&H.round.endsAt);document.body.classList.toggle('timed',!$('bar').hidden);
-  const head=inRoom?`<b>${esc(H.title)}</b>${[0,1].map(i=>H.names[i]?`<span>${dot(i)}${esc(nameOf(i))}${i===P()?' (you)':''}</span>`:'').join('')}${writing?'':'<button data-do="table" id="tb">Score table</button>'}`:'';
+  const head=inRoom?`<b>${esc(H.title)}</b>${[0,1].map(i=>H.names[i]?`<span>${dot(i)}${esc(nameOf(i))}${i===P()?' '+T('you'):''}</span>`:'').join('')}${writing?'':'<button data-do="table" id="tb">'+T('table')+'</button>'}`:'';
   $('head').hidden=!inRoom;
   if(head!==lastHead){const f=document.activeElement&&document.activeElement.id==='tb';$('head').innerHTML=lastHead=head;if(f&&$('tb'))$('tb').focus()}
   if($('table').open) drawTable();
@@ -250,7 +261,7 @@ function render(){
 }
 let lastTable='';
 function drawTable(){
-  const t=`<h2 id="tabletitle">Score table</h2>${tableHtml()}<div class="row"><button data-do="closetable">Close</button>${host()?`<button data-do="end">${armed?'Tap again to end the game':'End the game'}</button>`:''}</div>`;
+  const t=`<h2 id="tabletitle">${T('table')}</h2>${tableHtml()}<div class="row"><button data-do="closetable">${T('close')}</button>${host()?`<button data-do="end">${T(armed?'endsure':'end')}</button>`:''}</div>`;
   if(t!==lastTable||!$('table').innerHTML) $('table').innerHTML=lastTable=t;
 }
 /* Keep the countdown in sight when a phone keyboard moves the page */
@@ -262,7 +273,7 @@ const ACT={
   async copy(){
     try{await navigator.clipboard.writeText(link('j'))}catch(e){$('invite').select();document.execCommand('copy')}
     copied=true;render();setTimeout(()=>{copied=false;render()},2500)},
-  share(){navigator.share({title:'Country City',text:`Join my game “${H.title}”`,url:link('j')}).catch(()=>{})},
+  share(){navigator.share({title:document.title,text:t('sharetext',H.title),url:link('j')}).catch(()=>{})},
   start(){H.phase='setup';saveH()},
   pick(){pickLetter()},
   skip(){if(H.phase==='play'&&!H.round.endsAt){H.phase='setup';H.round=null;saveH()}},
@@ -280,6 +291,7 @@ document.addEventListener('click',e=>{
   if(e.target===$('table')) return $('table').close();
   const b=e.target.closest('button');if(!b||b.disabled) return;
   const d=b.dataset;
+  if(d.lang&&!role){error='';useLang(d.lang);store.set('cc-lang',LANG);loadWords().catch(()=>{});return render()}
   if(d.do) ACT[d.do]();
   else if(!host()) return;
   else if(d.age){H.age=+d.age;saveH()}
@@ -295,7 +307,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   if(e.target.id==='hostform'){
     const t=clean($('rtitle').value,30), n=clean($('hname').value,16);
-    if(!t||!n){error='Fill in a room title and your name.';return render()}
+    if(!t||!n){error='fill';return render()}
     if(!ready()) return render();
     hostGame(t,n);
   }
@@ -310,16 +322,18 @@ addEventListener('hashchange',()=>location.reload());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&net){net.ping();render()}});
 
 function ready(){
-  if(typeof mqtt==='undefined'){error="Part of the game didn't load. Check your connection and reload the page.";return false}
-  if(!crypto.subtle){error='Open this page from its https address to play online.';return false}
+  if(typeof mqtt==='undefined'){error='loaderr';return false}
+  if(!crypto.subtle){error='https';return false}
   return true;
 }
 (function boot(){
-  const m=location.hash.match(/^#([hj])\.([\w-]{12})\.([\w-]{22})$/);
+  const m=location.hash.match(/^#([hj])\.([\w-]{12})\.([\w-]{22})(?:\.(he|es|fr))?$/);
+  const like=(navigator.languages||[navigator.language||'en']).map(x=>x.slice(0,2).replace('iw','he')).find(x=>LANGS[x]);
+  useLang(m?m[3+1]||'en':store.get('cc-lang')||like||'en');
   if(m&&ready()){
     room={room:m[2],key:m[3]};
     const saved=m[1]==='h'&&store.get(key('h'));
-    if(saved){role='h';H=saved;connect()}
+    if(saved){role='h';H=saved;useLang(H.lang);connect()}
     else{role='g';const g=store.get(key('g'));if(g&&g.name) G=g;connect()}
   }
   render();
