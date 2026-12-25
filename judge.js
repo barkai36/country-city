@@ -92,11 +92,11 @@ function same(a,b,c){
   return Math.min(a.n.length,b.n.length)>3&&distance(a.n,b.n,1)<=1;
 }
 
-/* round: {letter, ans:[host 8, guest 8], comp:8, wiki:[host, guest], ov:{"cat-player":{right,pts}}} */
+/* round: {letter, ans:[host 8, guest 8], comp:8, wiki:[host {category: result}, guest], ov:{"cat-player":{right,pts}}} */
 function judge(round){
   const rows=CATS.map((_,c)=>{
     const w=[round.ans[0][c],round.ans[1][c],round.comp[c]].map((t,p)=>{
-      const found=c===7&&p<2&&round.wiki&&round.wiki[p];   // looked up by the host, see wiki.js
+      const by=p<2&&round.wiki&&round.wiki[p], found=by&&(by[c]||(c===7&&by.n?by:null));   // looked up by the host, see wiki.js
       return found&&found.n===norm(t)&&(found.state==='ok'||found.state==='fix')?{state:found.state,n:found.n,name:String(found.name).slice(0,60),key:String(found.key),wiki:true}:check(t,round.letter,c)});
     const ov=[0,1,2].map(p=>(round.ov||{})[c+'-'+p]||{});
     const right=w.map((x,p)=>ov[p].right!=null?ov[p].right&&x.state!=='empty':p===2?x.state!=='empty':x.state==='ok'||x.state==='fix');

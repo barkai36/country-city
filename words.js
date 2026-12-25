@@ -226,7 +226,7 @@ Nantes
 Netanya=Natanya
 Acre=Akko
 Eilat=Elat
-Tzfat=Safed
+Safed=Tzfat=Zfat=Tsfat=Zefat
 Raanana=Ra-anana
 Paris
 London

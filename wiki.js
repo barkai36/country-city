@@ -1,6 +1,17 @@
-/* Looks up a celebrity who isn't on the built-in list. Only the typed name is sent, to Wikidata and
-   Wikipedia. It counts if a real person with that name has a Wikipedia article in any language. */
+/* Second check for answers that aren't on the built-in lists: country, city, animal, plant, celebrity.
+   Only the typed words are sent, to Wikipedia and Wikidata. All of a round's words go in one request,
+   because Wikipedia allows only about ten requests a minute. */
 if(typeof require!=='undefined'&&typeof window==='undefined') Object.assign(globalThis,require('./judge.js'));
+
+const WIKI_CATS=[0,1,2,3,7];
+const NOT_REAL=/\b(fiction\w*|character|film|movie|song|album|band|novel|book|series|episode|game|company|brand|manufacturer|team|club|surname|name|disambiguation|topics|painting|ship|disease|magazine|newspaper|restaurant|dish|station|power|factory|myth\w*|legendary|list)\b/i;
+/* What Wikipedia's one-line description of an article must say for each category */
+const KIND={
+  0:(d,place)=>place&&/^([\w-]+ ){0,3}(country|sovereign state|city-state|microstate)\b( (in|of|on|within|spanning|located|comprising)\b|$|,)/i.test(d)&&!/former|histor|\d{3}/i.test(d),
+  1:(d,place)=>place&&/\b(city|town|village|municipality|settlement|commune|comune|capital|borough|suburb|kibbutz|moshav|community|township|hamlet|local council|census-designated place|megacity|metropolis|port)\b/i.test(d)&&!/former|ancient|\b(airport|university|school|museum|building|stadium|river|mountain|hotel)\b/i.test(d),
+  2:d=>/\b(animals?|mammals?|birds?|fish|fishes|insects?|reptiles?|amphibians?|crustaceans?|mollus[ck]s?|gastropods?|bivalves?|cephalopods?|arachnids?|spiders?|sharks?|snakes?|lizards?|turtles?|frogs?|toads?|butterfl\w+|moths?|beetles?|bees?|ants?|wasps?|fl(y|ies)|rodents?|primates?|monkeys?|marsupials?|carnivor\w+|worms?|dinosaurs?|cetaceans?|whales?|dolphins?|antelopes?|deer|bovines?|canines?|felines?|cats?|dogs?|horses?|cattle|equines?|zebras?|livestock|sheep|goats?|pigs?|chickens?|ducks?|parrots?|invertebrates?|arthropods?|cnidarians?|echinoderms?|breed)\b/i.test(d),
+  3:d=>/\b(plants?|trees?|shrubs?|flowers?|flowering|fruits?|vegetables?|herbs?|grass(es)?|cact(us|i)|ferns?|moss(es)?|conifers?|crops?|berr(y|ies)|nuts?|legumes?|palms?|orchids?|cultivars?|spices?|succulents?|vines?|weeds?|cereals?|grains?|fung(us|i)|mushrooms?|seaweeds?|algae?)\b/i.test(d)&&!/\b(species|genus|family|order) of (insect|bird|moth|beetle|mammal|fish|spider|butterfly)/i.test(d)
+};
 
 async function wikiGet(site,params){
   const get=()=>fetch(`https://${site}/w/api.php?`+new URLSearchParams({format:'json',origin:'*',...params}),{signal:AbortSignal.timeout?AbortSignal.timeout(6000):undefined});
@@ -9,41 +20,82 @@ async function wikiGet(site,params){
   if(!r.ok) throw new Error('lookup failed');
   return r.json();
 }
-/* The first of these Wikidata ids that is a human with a Wikipedia article */
-async function firstPerson(ids){
-  if(!ids.length) return null;
+/* Which of these Wikidata ids are humans with a Wikipedia article */
+async function people(ids){
+  ids=[...new Set(ids)].slice(0,50);if(!ids.length) return new Set();
   const d=await wikiGet('www.wikidata.org',{action:'wbgetentities',ids:ids.join('|'),props:'claims|sitelinks'});
-  return ids.find(id=>{
+  return new Set(ids.filter(id=>{
     const e=(d.entities||{})[id]||{}, human=((e.claims||{}).P31||[]).some(c=>c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value.id==='Q5');
     return human&&Object.keys(e.sitelinks||{}).some(s=>/^[a-z_]+wiki$/.test(s)&&s!=='commonswiki'&&s!=='specieswiki');
-  })||null;
+  }));
 }
-/* Is this answer worth looking up? It must fit the letter by first name or surname. */
-function needsLookup(text,letter){
+/* Fetch articles by title. Returns a function: title -> {title, about, place, id} or null */
+async function articles(titles){
+  titles=[...new Set(titles.map(t=>t.replace(/[|#<>[\]{}_]/g,' ').trim()).filter(Boolean))].slice(0,50);
+  if(!titles.length) return ()=>null;
+  const q=(await wikiGet('en.wikipedia.org',{action:'query',titles:titles.join('|'),redirects:'1',prop:'pageprops|description|coordinates',colimit:'max'})).query||{};
+  const to={},page={};
+  [...(q.normalized||[]),...(q.redirects||[])].forEach(x=>to[x.from]=x.to);
+  Object.values(q.pages||{}).forEach(p=>{if(p.missing==null&&p.invalid==null){const pp=p.pageprops||{};page[p.title]={title:p.title,about:'disambiguation' in pp?'':p.description||'',mixed:'disambiguation' in pp,place:!!p.coordinates,id:pp.wikibase_item}}});
+  return t=>{t=t.replace(/[|#<>[\]{}_]/g,' ').trim();for(let i=0;i<4&&to[t];i++)t=to[t];return page[t]||null};
+}
+const fits=(a,c)=>!!a&&!NOT_REAL.test(a.about)&&KIND[c](a.about,a.place);
+/* The same thing under another name should match the built-in list: Tzfat = Safed */
+function keyFor(title,c){const n=norm(title),e=n&&lookup(c,n[0]).get(n);return e?e.key:n}
+
+function needsLookup(text,letter,c){
   const raw=String(text||'').trim(), n=norm(raw), l=letter.toLowerCase();
-  if(n.length<3||check(raw,letter,7).state==='ok') return false;
+  if(n.length<2||!WIKI_CATS.includes(c)||check(raw,letter,c).state==='ok') return false;
   const words=raw.split(/\s+/);
-  return n[0]===l||(words.length>1&&norm(words[words.length-1])[0]===l);
+  return n[0]===l||(c===7&&words.length>1&&norm(words[words.length-1])[0]===l);
 }
-async function findCelebrity(text,letter){
-  if(!needsLookup(text,letter)) return null;
-  const raw=String(text).trim(), n=norm(raw);
-  /* Exact name or nickname */
-  const s=await wikiGet('www.wikidata.org',{action:'wbsearchentities',search:raw,language:'en',uselang:'en',type:'item',limit:'15'});
-  const hits=(s.search||[]).map(x=>({id:x.id,name:[x.match&&x.match.text,x.label].find(t=>t&&norm(t)===n)})).filter(x=>x.name);
-  const id=await firstPerson(hits.map(x=>x.id));
-  if(id) return {n,state:'ok',name:hits.find(x=>x.id===id).name,key:id};
-  if(check(raw,letter,7).state==='fix') return null;   // the built-in list already has a correction
-  /* Small spelling mistakes */
-  const max=n.length<7?1:2;
-  const o=await wikiGet('en.wikipedia.org',{action:'opensearch',search:raw,limit:'10',profile:'fuzzy',redirects:'return'});
-  const titles=(o[1]||[]).filter(t=>distance(norm(t),n,max)<=max&&norm(t)[0]===n[0]);
-  if(!titles.length) return null;
-  const q=await wikiGet('en.wikipedia.org',{action:'query',titles:titles.join('|'),redirects:'1',prop:'pageprops',ppprop:'wikibase_item'});
-  const to={};[...((q.query||{}).normalized||[]),...((q.query||{}).redirects||[])].forEach(x=>to[x.from]=x.to);
-  const item={};Object.values((q.query||{}).pages||{}).forEach(p=>{if(p.pageprops)item[p.title]=p.pageprops.wikibase_item});
-  const list=titles.map(t=>{let x=t;for(let i=0;i<3&&to[x];i++)x=to[x];return {t,id:item[x]}}).filter(x=>x.id);
-  const p=await firstPerson([...new Set(list.map(x=>x.id))]);
-  return p?{n,state:'fix',name:list.find(x=>x.id===p).t.replace(/\s*\(.*\)$/,''),key:p}:null;
+const titleCase=s=>s.toLowerCase().replace(/(^|[\s-])(\S)/g,(m,a,b)=>a+b.toUpperCase());
+
+/* answers: [host's 8, guest's 8]. Returns for each player {category: {n,state,name,key} or {failed:true}} */
+async function lookupAnswers(answers,letter){
+  const out=[{},{}], items=[];
+  answers.forEach((ans,p)=>WIKI_CATS.forEach(c=>{
+    if(!needsLookup(ans[c],letter,c)) return;
+    const raw=ans[c].trim().replace(/\s+/g,' '), n=norm(raw), same=items.find(x=>x.c===c&&x.n===n);
+    if(same) same.who.push(p); else items.push({c,raw,n,who:[p],listed:check(raw,letter,c).state==='fix'});
+  }));
+  const give=(x,r)=>{x.done=true;x.who.forEach(p=>out[p][x.c]=r)};
+  const accept=(x,a,matched)=>give(x,{n:x.n,state:norm(matched)===x.n?'ok':'fix',name:norm(matched)===x.n?titleCase(x.raw)===matched?matched:x.raw[0].toUpperCase()+x.raw.slice(1):matched.replace(/\s*\(.*\)$/,''),key:keyFor(a.title.replace(/\s*\(.*\)$/,''),x.c)});
+  /* pairs: [item, article, matched title], best first */
+  const settle=async pairs=>{
+    const human=await people(pairs.filter(([x,a])=>x.c===7&&a.id).map(([,a])=>a.id));
+    pairs.forEach(([x,a,t])=>{if(!x.done&&(x.c===7?human.has(a.id):fits(a,x.c)))accept(x,a,t)});
+  };
+  try{
+    /* 1. The words as typed, including other names that Wikipedia redirects */
+    if(items.length){
+      const forms=x=>[x.raw,titleCase(x.raw),x.raw[0].toUpperCase()+x.raw.slice(1).toLowerCase()];
+      const find=await articles(items.flatMap(forms)), pairs=[];
+      items.forEach(x=>forms(x).forEach(t=>{const a=find(t);if(a){if(a.mixed)x.mixed=true;else x.known=true;pairs.push([x,a,t])}}));
+      await settle(pairs);
+    }
+    /* 2. Titles spelled almost the same, or with an explanation in brackets */
+    const left=items.filter(x=>!x.done&&!x.listed&&x.n.length>2&&!(x.known&&!x.mixed));   // a real article about something else is not a typo
+    const near=await Promise.all(left.map(async x=>{
+      try{
+        const max=x.n.length<4?0:x.n.length<7?1:2;
+        const o=await wikiGet('en.wikipedia.org',{action:'opensearch',search:x.raw,limit:'10',profile:'fuzzy',redirects:'return'});
+        return (o[1]||[]).map(t=>[x,t,distance(norm(t),x.n,max)]).filter(([,t,d])=>d<=max&&norm(t)[0]===x.n[0]).sort((a,b)=>a[2]-b[2]).slice(0,5);
+      }catch(e){x.failed=true;return []}
+    }));
+    const cand=near.flat();
+    if(cand.length){const find=await articles(cand.map(([,t])=>t));await settle(cand.map(([x,t])=>[x,find(t),t]).filter(([,a])=>a))}
+    /* 3. People without an English article, or known by a nickname */
+    for(const x of items.filter(x=>!x.done&&!x.listed&&x.c===7&&x.n.length>2&&!(x.known&&!x.mixed))){
+      try{
+        const s=await wikiGet('www.wikidata.org',{action:'wbsearchentities',search:x.raw,language:'en',uselang:'en',type:'item',limit:'10'});
+        const hits=(s.search||[]).map(h=>({id:h.id,title:h.label||x.raw,name:[h.match&&h.match.text,h.label].find(t=>t&&norm(t)===x.n)})).filter(h=>h.name);
+        const human=await people(hits.map(h=>h.id)), h=hits.find(h=>human.has(h.id));
+        if(h) accept(x,h,h.name); else x.failed=false;
+      }catch(e){x.failed=true}
+    }
+  }catch(e){items.forEach(x=>{if(!x.done&&!x.listed)x.failed=true})}
+  items.forEach(x=>{if(!x.done&&x.failed)give(x,{failed:true})});
+  return out;
 }
-if(typeof module!=='undefined') module.exports={findCelebrity,needsLookup};
+if(typeof module!=='undefined') module.exports={lookupAnswers,needsLookup,KIND};
