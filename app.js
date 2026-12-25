@@ -69,11 +69,18 @@ function finished(p){
   if(H.round.fin[0]&&H.round.fin[1]) collect(); else saveH();
 }
 function collect(){H.phase='collect';collectAt=Date.now();saveH()}
+let scoring=false;
 function score(){
+  if(scoring) return;
   const r=H.round, g=G&&G.n===H.n?G.ans:BLANK();
   r.ans=[(mine&&mine.n===H.n?mine.ans:BLANK()).map(x=>clean(x,40)),g];
   r.comp=CATS.map((_,c)=>kidAnswer(r.letter,c,r.age));
-  r.ov={};H.phase='results';saveH();
+  r.ov={};r.wiki=[null,null];scoring=true;
+  /* Unknown celebrities are looked up first. Slow answers are added when they arrive. */
+  let open=true;
+  const show=()=>{if(!open)return;open=false;scoring=false;if(H.round===r&&H.phase==='collect'){H.phase='results';saveH()}};
+  Promise.all([0,1].map(p=>findCelebrity(r.ans[p][7],r.letter).then(x=>{if(x){r.wiki[p]=x;if(!open&&H.phase!=='over')saveH()}}).catch(()=>{r.wiki[p]={failed:true};if(!open&&H.phase!=='over')saveH()}))).then(show);
+  setTimeout(show,4000);
 }
 function closeRound(){if(H.phase==='results'){H.rounds.push(H.round);H.round=null}}
 
@@ -142,7 +149,7 @@ const dot=i=>`<span class="dot ${i===1&&!H.names[1]?'none':online(i)?'on':''}"><
 function homeView(){
   return hero(sheet('?'),`<h1>Country, City, Animal…</h1><p>One letter, eight categories, two players on any computer or phone, and a computer player to beat.</p>
   <form id="hostform" class="card"><h2>Host a game</h2><label>Room title<input id="rtitle" maxlength="30" required autocomplete="off" placeholder="Friday night game"></label><label>Your name<input id="hname" maxlength="16" required autocomplete="off"></label><button class="go">Host</button>${error?`<p class="err" role="alert">${esc(error)}</p>`:''}</form>`)+
-  `<section class="band"><ul class="steps"><li><b>Invite</b>Host a room and send the invite link to the other player.</li><li><b>Write</b>Get a letter and fill in the eight categories. When one of you presses Finished, 30 seconds are left.</li><li><b>Score</b>Answers are checked for you. 5 points for a shared answer, 10 for your own, 15 if nobody else had one.</li></ul></section>`;
+  `<section class="band"><ul class="steps"><li><b>Invite</b>Host a room and send the invite link to the other player.</li><li><b>Write</b>Get a letter and fill in the eight categories. When one of you presses Finished, 30 seconds are left.</li><li><b>Score</b>Answers are checked for you. 5 points for a shared answer, 10 for your own, 15 if nobody else had one. Celebrities we don't know are looked up on Wikipedia.</li></ul></section>`;
 }
 function joinView(){
   return hero(sheet('?'),`<h1>${H?'Join “'+esc(H.title)+'”':'Join the game'}</h1><p>${H?esc(nameOf(0))+' invited you to play.':'Someone invited you to a word game.'}</p>
@@ -176,7 +183,7 @@ function resultsView(){
   const why=(x,p,row)=>{
     const forced=p<2&&row.ov[p].right!=null&&x.state!=='empty';
     if(forced) return row.right[p]?'Marked right by the host':'Marked wrong by the host';
-    return {empty:p===2?'No idea':'No answer',letter:`Doesn't start with ${r.letter}`,ok:'',fix:`You wrote “${esc(clean(r.ans[p]&&r.ans[p][row.c],40))}”`,unsure:'Not in the word list, so counted as wrong'}[p===2&&x.state!=='empty'?'ok':x.state].replace('You wrote',p===P()?'You wrote':'Written as')};
+    return {empty:p===2?'No idea':'No answer',letter:`Doesn't start with ${r.letter}`,ok:x.wiki?'Found on Wikipedia':'',fix:`You wrote “${esc(clean(r.ans[p]&&r.ans[p][row.c],40))}”`,unsure:row.c===7&&r.wiki&&r.wiki[p]&&r.wiki[p].failed?'Not in the word list, and Wikipedia could not be reached. Host, please check.':row.c===7&&r.wiki?'Not in the word list or on Wikipedia, so counted as wrong':'Not in the word list, so counted as wrong'}[p===2&&x.state!=='empty'?'ok':x.state].replace('You wrote',p===P()?'You wrote':'Written as')};
   const cell=(row,p)=>{
     const x=row.w[p], o=p<2?row.ov[p]:{}, ok=row.right[p];
     return `<div class="cell ${x.state==='empty'||ok?'':'bad'} ${x.state==='unsure'&&!ok&&o.right==null&&p<2?'unsure':''}"><div class="top"><span>${p===2?kid:esc(nameOf(p))}</span><b>${+row.pts[p]} pts</b></div>
