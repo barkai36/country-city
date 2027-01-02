@@ -218,7 +218,7 @@ function resultsView(){
     return {empty:T(p===2?'noidea':'noanswer'),letter:T('notletter',r.letter),ok:x.wiki?T('wikiok'):'',fix:T(p===P()?'youwrote':'written',clean(r.ans[p]&&r.ans[p][row.c],40)),unsure:r.wiki&&r.wiki[p]&&(r.wiki[p][row.c]||{}).failed?T('nowiki'):T(wikiCats().includes(row.c)&&r.wiki?'notboth':'notlist')}[p===2&&x.state!=='empty'?'ok':x.state]};
   const cell=(row,p)=>{
     const x=row.w[p], o=row.ov[p], ok=row.right[p];
-    return `<div class="cell ${x.state==='empty'||ok?'':'bad'} ${x.state==='unsure'&&!ok&&o.right==null&&p<2?'unsure':''}"><div class="top"><span>${p===2?kid:esc(nameOf(p))}</span><b>${T('pts',+row.pts[p])}</b></div>
+    return `<div class="cell p${+row.pts[p]} ${x.state==='empty'||ok?'':'bad'} ${x.state==='unsure'&&!ok&&o.right==null&&p<2?'unsure':''}"><div class="top"><span>${p===2?kid:esc(nameOf(p))}</span><b>${T('pts',+row.pts[p])}</b></div>
     <div class="big">${x.state==='empty'?'–':esc(x.name)}</div><p class="why">${why(x,p,row)}${o.pts!=null?' '+T('sethost'):''}</p>
     ${host()?`<div class="fix">${x.state==='empty'?'':`<button id="r${row.c}${p}" data-right="${row.c}-${p}">${T(ok?'markwrong':'markright')}</button>`}<select id="s${row.c}${p}" data-pts="${row.c}-${p}" aria-label="${T('scorefor',nameOf(p),CATS[row.c])}"><option value="">${T('auto',row.auto[p])}</option>${[0,5,10,15].map(v=>`<option value="${v}" ${o.pts===v?'selected':''}>${T('points',v)}</option>`).join('')}</select></div>`:''}</div>`};
   return `<section class="band hero"><h1>${T('results',r.letter,H.n)}</h1><div class="sum">${[0,1,2].map(p=>`<div>${p===2?kid:esc(nameOf(p))}<div class="big">${+j.total[p]}</div></div>`).join('')}</div>
