@@ -232,10 +232,15 @@ function totals(){
   const list=[...H.rounds,...(H.phase==='results'?[H.round]:[])].map(r=>({r,t:judge(r).total}));
   return {list,sum:[0,1,2].map(p=>list.reduce((s,x)=>s+x.t[p],0))};
 }
+/* One round's answers, under each player's column */
+let openRound=-1;
+function answerRows(r){
+  return judge(r).rows.map((row,c)=>`<tr class="ans"><th scope="row">${esc(CATS[c])}</th>${row.w.map((x,p)=>`<td class="p${+row.pts[p]}">${x.state==='empty'?'–':row.right[p]?esc(x.name):`<s>${esc(x.name)}</s>`} <small>${+row.pts[p]}</small></td>`).join('')}</tr>`).join('');
+}
 function tableHtml(){
   if(!wordsReady()) return `<p>${T(wordsError?'loaderr':'connecting')}</p>`;
   const {list,sum}=totals();
-  return list.length?`<table><thead><tr><th>${T('roundcol')}</th><th>${esc(nameOf(0))}</th><th>${esc(nameOf(1))}</th><th>${T('computer')}</th></tr></thead><tbody>${list.map(({r,t},i)=>`<tr><td><b>${i+1}. ${r.letter}</b></td><td>${t[0]}</td><td>${t[1]}</td><td>${t[2]} <span class="soft">${KIDS[r.age].name}</span></td></tr>`).join('')}</tbody><tfoot><tr><td>${T('total')}</td>${sum.map(x=>`<td>${x}</td>`).join('')}</tr></tfoot></table>`:`<p>${T('norounds')}</p>`;
+  return list.length?`<p class="small">${T('tablehint')}</p><table><thead><tr><th>${T('roundcol')}</th><th>${esc(nameOf(0))}</th><th>${esc(nameOf(1))}</th><th>${T('computer')}</th></tr></thead><tbody>${list.map(({r,t},i)=>`<tr class="rnd" data-round="${i}"><td><button id="rd${i}" aria-expanded="${i===openRound}">${i+1}. ${r.letter}</button></td><td>${t[0]}</td><td>${t[1]}</td><td>${t[2]} <span class="soft">${KIDS[r.age].name}</span></td></tr>${i===openRound?answerRows(r):''}`).join('')}</tbody><tfoot><tr><td>${T('total')}</td>${sum.map(x=>`<td>${x}</td>`).join('')}</tr></tfoot></table>`:`<p>${T('norounds')}</p>`;
 }
 function overView(){
   const {list,sum}=totals(), top=Math.max(sum[0],sum[1]);
@@ -306,7 +311,7 @@ const ACT={
     if(timeUp()) return;
     if(host()) finished(0); else if(!G.fin||G.n!==H.n){clearTimeout(draft);G.n=H.n;G.fin=true;G.ans=mine.ans;saveG();render()}},
   next(){closeRound();H.phase='setup';saveH()},
-  table(){armed=false;drawTable();$('table').showModal()},
+  table(){armed=false;openRound=-1;drawTable();$('table').showModal()},
   closetable(){$('table').close()},
   end(){
     if(!armed){armed=true;drawTable();return}
@@ -314,6 +319,12 @@ const ACT={
 };
 document.addEventListener('click',e=>{
   if(e.target===$('table')) return $('table').close();
+  const row=e.target.closest('tr[data-round]');
+  if(row){
+    const i=+row.dataset.round, box=$('table').open?$('table'):$('view');
+    openRound=openRound===i?-1:i;render();
+    return box.querySelector('#rd'+i).focus({preventScroll:true});
+  }
   const b=e.target.closest('button');if(!b||b.disabled) return;
   const d=b.dataset;
   if(d.lang&&!role){error='';useLang(d.lang);store.set('cc-lang',LANG);loadWords().catch(()=>{});return render()}
