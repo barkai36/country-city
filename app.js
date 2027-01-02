@@ -44,7 +44,7 @@ function connect(){
 /* ---------- host ---------- */
 function hostGame(title,name){
   room=newRoom();role='h';
-  H={rev:0,lang:LANG,title,names:[name,''],gid:null,phase:'lobby',age:12,out:[],n:0,round:null,rounds:[]};
+  H={rev:0,lang:LANG,title,opt:store.get('cc-live')||{},names:[name,''],gid:null,phase:'lobby',age:12,out:[],n:0,round:null,rounds:[]};
   history.replaceState(null,'',link('h'));
   connect();saveH();
 }
@@ -119,11 +119,29 @@ function startTyping(){
   mine=old&&old.n===H.n&&old.letter===H.round.letter?old:{n:H.n,letter:H.round.letter,ans:BLANK()};
   if(!host()&&G&&G.n!==H.n){G.n=H.n;G.fin=G.lock=false;G.ans=mine.ans;saveG()}
 }
+/* ---------- live view: how the other player is doing, if the host turned it on ---------- */
+const live=k=>!!(H.opt&&H.opt.n&&(k==='n'||H.opt[k]));   // n: how many, r: how many are right, c: which categories
+/* Only what the settings allow, never the answers themselves. Right means right by the word lists. */
+function progress(ans){
+  const d=ans.map(x=>x.trim()?1:0), p={n:H.n,count:d.reduce((a,b)=>a+b,0)};
+  if(live('r')&&wordsReady()) p.right=ans.filter((x,c)=>['ok','fix'].includes(check(x,H.round.letter,c).state)).length;
+  if(live('c')) p.cats=d;
+  return p;
+}
+const theirs=()=>host()?progress(G&&G.n===H.n?G.ans:BLANK()):H.live&&H.live.n===H.n?H.live:{count:0,right:0};
+function drawLive(){
+  const on=live('n'), p=on?theirs():{}, who=nameOf(1-P());
+  $('live').hidden=!on;
+  if(on) $('live').textContent=t('livecount',who,+p.count||0,CATS.length)+(live('r')&&p.right!=null?' · '+t('liveright',+p.right||0):'');
+  CATS.forEach((_,i)=>{const m=$('m'+i);m.hidden=!(live('c')&&p.cats&&p.cats[i]);if(m.textContent!==who)m.textContent=who});
+}
+
 let draft=0;
 document.addEventListener('input',e=>{
   if(e.target.dataset.c==null||!mine||timeUp()) return;
   mine.ans[+e.target.dataset.c]=e.target.value.slice(0,40);saveMine();
   /* Send a hidden copy now and then, so a lost connection doesn't lose the round */
+  if(host()&&live('n')){clearTimeout(draft);draft=setTimeout(()=>{if(H.phase==='play'){H.live=progress(mine.ans);saveH()}},700)}
   if(!host()){clearTimeout(draft);draft=setTimeout(()=>{if(H.phase==='play'&&G.n===H.n&&!G.lock){G.ans=mine.ans;saveG()}},900)}
 });
 const timeUp=()=>H.phase!=='play'||(H.round.endsAt>0&&now()>=H.round.endsAt);
@@ -135,7 +153,7 @@ function tick(){
     const end=H.round.endsAt;
     if(end){
       const left=Math.max(0,Math.min(EXTRA,end-now()));
-      $('secs').textContent=Math.ceil(left/1000);$('fill').style.width=left/EXTRA*100+'%';$('bar').className=left<10000?'late':'';
+      $('secs').textContent=Math.ceil(left/1000);if($('tsecs'))$('tsecs').textContent=Math.ceil(left/1000);$('fill').style.width=left/EXTRA*100+'%';$('bar').className=left<10000?'late':'';
       if(!left){if(host()) return collect(); if(G) lock()}
     }
     lockInputs();
@@ -174,17 +192,22 @@ function lobbyView(){
   ${host()?`${here?'':`<p>${T('sendlink')}</p>`}${inviteBox()}<p style="margin:16px 0 0"><button class="go" data-do="start" ${here?'':'disabled'}>${T('start')}</button></p>`
   :`<p style="margin:0">${T('waitstart',nameOf(0))}</p>`}</div>`);
 }
+function liveOptions(){
+  const o=H.opt||{}, row=(k,text)=>`<label class="opt"><input type="checkbox" id="opt${k}" data-opt="${k}" ${o[k]?'checked':''}><span>${T(text)}</span></label>`;
+  if(!host()) return o.n?`<p class="small"><b>${T('live')}:</b> ${T('liveon',nameOf(0))}</p>`:'';
+  return `<fieldset class="opts"><legend>${T('live')}</legend>${row('n','live1')}${o.n?`<div class="sub">${row('r','live2')}${row('c','live3')}</div><p class="small">${T('livenote')}</p>`:''}</fieldset>`;
+}
 function setupView(){
   const h=host();
   return hero(sheet('?'),`<h1>${T('round',H.n+1)}</h1><h3>${h?T('who3'):T('choosing',nameOf(0))}</h3>
   <div id="levels">${AGES.map(a=>`<button id="lv${a}" data-age="${a}" aria-pressed="${a===H.age}" ${h?'':'disabled'}>${face(a)}${KIDS[a].name}<small>${T('age',a)}</small></button>`).join('')}</div>
-  ${h?`<button class="go" data-do="pick">${T('pick')}</button>${net.online()?'':`<p style="margin-top:12px"><b>${T('isoffline',nameOf(1))}</b> ${T('comeback')}</p>${inviteBox()}`}`:`<p>${T('getready',nameOf(0))}</p>`}`,
+  ${h?`${liveOptions()}<button class="go" data-do="pick">${T('pick')}</button>${net.online()?'':`<p style="margin-top:12px"><b>${T('isoffline',nameOf(1))}</b> ${T('comeback')}</p>${inviteBox()}`}`:`<p>${T('getready',nameOf(0))}</p>${liveOptions()}`}`,
   `<div id="az" style="--n:${AZ.length}">${AZ.map(l=>`<button data-l="${l}" id="az${l}" aria-pressed="${!H.out.includes(l)}" ${h?'':'disabled'}>${l}</button>`).join('')}</div><p class="small" style="margin:8px 0 0">${T('used')}${h?' '+T('tapletter'):''}</p>`);
 }
 function playView(){
   const r=H.round;
-  return `<section class="band hero"><div class="play"><div>${sheet(r.letter,true)}</div><form id="form" autocomplete="off">
-  ${CATS.map((c,i)=>`<label>${c}<input id="a${i}" data-c="${i}" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="${i<7?'next':'done'}"></label>`).join('')}
+  return `<section class="band hero"><div class="play"><div>${sheet(r.letter,true)}</div><form id="form" autocomplete="off"><p id="live" hidden></p>
+  ${CATS.map((c,i)=>`<label><span class="cat">${c}<i id="m${i}" hidden></i></span><input id="a${i}" data-c="${i}" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="${i<7?'next':'done'}"></label>`).join('')}
   <button type="button" class="go" id="fin" data-do="finish">${T('finished')}</button><p id="who" role="status"></p>${host()?'<div><button type="button" id="skip" data-do="skip">'+T('skip')+'</button></div>':''}</form></div></section>`;
 }
 function resultsView(){
@@ -243,17 +266,17 @@ function render(){
     else if(id&&$(id)) $(id).focus({preventScroll:true});
   }
   const phase=inRoom?H.phase+H.n:'';
-  if(render.phase!==phase){render.phase=phase;scrollTo(0,0);if(writing&&$('table').open)$('table').close()}
+  if(render.phase!==phase){render.phase=phase;scrollTo(0,0);if(inRoom&&H.phase==='play'&&$('table').open)$('table').close()}
   if(writing){
     const r=H.round, me=P(), iFin=r.fin[me]||(!host()&&G.n===H.n&&G.fin), up=timeUp();
     $('fin').disabled=iFin||up;$('fin').textContent=t(iFin?'youfinished':'finished');
     $('who').textContent=up?t('timeup'):iFin?t('canedit',nameOf(1-me)):r.fin[1-me]?'':t(online(1-me)?'writing':'isoffline',nameOf(1-me));
     if($('skip')) $('skip').hidden=!!r.endsAt||up;
     $('barmsg').textContent=r.fin[0]&&r.fin[1]?t('both'):t(r.fin[me]?'barme':'barother',nameOf(1-me));
-    lockInputs();
+    lockInputs();drawLive();
   }
   $('bar').hidden=!(writing&&H.phase==='play'&&H.round.endsAt);document.body.classList.toggle('timed',!$('bar').hidden);
-  const head=inRoom?`<b>${esc(H.title)}</b>${[0,1].map(i=>H.names[i]?`<span>${dot(i)}${esc(nameOf(i))}${i===P()?' '+T('you'):''}</span>`:'').join('')}${writing?'':'<button data-do="table" id="tb">'+T('table')+'</button>'}`:'';
+  const head=inRoom?`<b>${esc(H.title)}</b>${[0,1].map(i=>H.names[i]?`<span>${dot(i)}${esc(nameOf(i))}${i===P()?' '+T('you'):''}</span>`:'').join('')}<button data-do="table" id="tb">${T('table')}</button>`:'';
   $('head').hidden=!inRoom;
   if(head!==lastHead){const f=document.activeElement&&document.activeElement.id==='tb';$('head').innerHTML=lastHead=head;if(f&&$('tb'))$('tb').focus()}
   if($('table').open) drawTable();
@@ -261,8 +284,9 @@ function render(){
 }
 let lastTable='';
 function drawTable(){
-  const t=`<h2 id="tabletitle">${T('table')}</h2>${tableHtml()}<div class="row"><button data-do="closetable">${T('close')}</button>${host()?`<button data-do="end">${T(armed?'endsure':'end')}</button>`:''}</div>`;
+  const t=`<h2 id="tabletitle">${T('table')}</h2><p id="tleft" hidden><b id="tsecs"></b> <span>${T('timeleft')}</span></p>${tableHtml()}<div class="row"><button data-do="closetable">${T('close')}</button>${host()?`<button data-do="end">${T(armed?'endsure':'end')}</button>`:''}</div>`;
   if(t!==lastTable||!$('table').innerHTML) $('table').innerHTML=lastTable=t;
+  $('tleft').hidden=!(H.phase==='play'&&H.round.endsAt);if(!$('tleft').hidden)tick();
 }
 /* Keep the countdown in sight when a phone keyboard moves the page */
 if(window.visualViewport){const f=()=>{$('bar').style.transform=`translateY(${Math.max(0,visualViewport.offsetTop)}px)`};visualViewport.addEventListener('scroll',f);visualViewport.addEventListener('resize',f)}
@@ -299,6 +323,8 @@ document.addEventListener('click',e=>{
   else if(d.right){const [c,p]=d.right.split('-').map(Number);H.round.ov[d.right]={right:!judge(H.round).rows[c].right[p]};saveH()}
 });
 document.addEventListener('change',e=>{
+  const opt=e.target.dataset.opt;
+  if(opt&&host()&&H.phase==='setup'){H.opt={...H.opt,[opt]:e.target.checked};store.set('cc-live',H.opt);return saveH()}
   const k=e.target.dataset.pts;if(!k||!host()) return;
   const o={...H.round.ov[k]};if(e.target.value==='') delete o.pts; else o.pts=+e.target.value;
   H.round.ov[k]=o;saveH();

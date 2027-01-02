@@ -71,6 +71,19 @@ body.timed{padding-top:76px}
 #form .go{grid-column:1/-1;margin-top:4px}
 #who{grid-column:1/-1;margin:10px 0 0;min-height:24px;font-weight:700}
 
+/* live view */
+.opts{border:0;margin:0 0 18px;padding:12px 16px;border-radius:14px;background:var(--bg);color:var(--ink)}
+.opts legend{float:inline-start;width:100%;font-weight:600;font-size:19px;padding:0;margin-bottom:4px}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;clear:both;cursor:pointer}
+.opt input{width:24px;height:24px;min-height:0;margin:0;flex:none;accent-color:var(--pink)}
+.sub{margin-inline-start:34px}
+.opts .small{margin:4px 0 0}.small{font-size:14px}
+#live{grid-column:1/-1;margin:0 0 12px;font-weight:700;font-size:18px}
+.cat{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cat i{font:700 14px/1.3 "Nunito Sans",Assistant,sans-serif;background:var(--btn);color:var(--btnink);border-radius:99px;padding:2px 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cat i::before{content:"✓ "}
+#tleft{font-weight:700;color:var(--pink)}#tleft b{font-size:28px}
+
 /* results */
 .sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0 4px}
 .sum div{font-weight:700;overflow-wrap:anywhere}.sum .big{font-size:clamp(40px,8vw,72px);line-height:1.05;font-weight:700}
