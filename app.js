@@ -124,8 +124,9 @@ const live=k=>!!(H.opt&&H.opt.n&&(k==='n'||H.opt[k]));   // n: how many, r: how 
 /* Only what the settings allow, never the answers themselves. Right means right by the word lists. */
 function progress(ans){
   const d=ans.map(x=>x.trim()?1:0), p={n:H.n,count:d.reduce((a,b)=>a+b,0)};
-  if(live('r')&&wordsReady()) p.right=ans.filter((x,c)=>['ok','fix'].includes(check(x,H.round.letter,c).state)).length;
-  if(live('c')) p.cats=d;
+  const marks=live('r')&&wordsReady()?ans.map((x,c)=>({ok:'y',fix:'y',letter:'n',unsure:'q'})[check(x,H.round.letter,c).state]||0):null;   // y right, n wrong letter, q not on the lists
+  if(marks) p.right=marks.filter(m=>m==='y').length;
+  if(live('c')) p.cats=marks||d;
   return p;
 }
 const theirs=()=>host()?progress(G&&G.n===H.n?G.ans:BLANK()):H.live&&H.live.n===H.n?H.live:{count:0,right:0};
@@ -133,7 +134,7 @@ function drawLive(){
   const on=live('n'), p=on?theirs():{}, who=nameOf(1-P());
   $('live').hidden=!on;
   if(on) $('live').textContent=t('livecount',who,+p.count||0,CATS.length)+(live('r')&&p.right!=null?' · '+t('liveright',+p.right||0):'');
-  CATS.forEach((_,i)=>{const m=$('m'+i);m.hidden=!(live('c')&&p.cats&&p.cats[i]);if(m.textContent!==who)m.textContent=who});
+  CATS.forEach((_,i)=>{const m=$('m'+i);m.hidden=!(live('c')&&p.cats&&p.cats[i]);if(m.textContent!==who)m.textContent=who;const s=!m.hidden&&['y','n','q'].includes(p.cats[i])?p.cats[i]:'';if(m.className!==s)m.className=s});
 }
 
 let draft=0;
@@ -194,8 +195,8 @@ function lobbyView(){
 }
 function liveOptions(){
   const o=H.opt||{}, row=(k,text)=>`<label class="opt"><input type="checkbox" id="opt${k}" data-opt="${k}" ${o[k]?'checked':''}><span>${T(text)}</span></label>`;
-  if(!host()) return o.n?`<p class="small"><b>${T('live')}:</b> ${T('liveon',nameOf(0))}</p>`:'';
-  return `<fieldset class="opts"><legend>${T('live')}</legend>${row('n','live1')}${o.n?`<div class="sub">${row('r','live2')}${row('c','live3')}</div><p class="small">${T('livenote')}</p>`:''}</fieldset>`;
+  if(!host()) return o.n?`<p class="small"><b>${T('live')}:</b> ${T('liveon',nameOf(0))}${o.r&&o.c?' '+T('livemarks'):''}</p>`:'';
+  return `<fieldset class="opts"><legend>${T('live')}</legend>${row('n','live1')}${o.n?`<div class="sub">${row('r','live2')}${row('c','live3')}</div><p class="small">${T('livenote')}${o.r&&o.c?' '+T('livemarks'):''}</p>`:''}</fieldset>`;
 }
 function setupView(){
   const h=host();
